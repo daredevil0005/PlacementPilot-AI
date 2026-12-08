@@ -1,103 +1,87 @@
-# Render production deployment
+# Render deployment with Neon PostgreSQL
 
-This guide covers a public Render deployment of PlacementPilot AI. The source tree is deployment-configured, but it is **not deployed yet**: a GitHub repository, hosted MySQL database, Render account, and production secrets must be supplied manually. Do not put local XAMPP credentials or .env in GitHub.
+PlacementPilot uses local SQLite by default and can use Neon PostgreSQL in production. The local database and Neon production database are independent. No Render disk is needed for the PostgreSQL data because Neon stores it separately.
 
-## Before creating the service
+## 1. Provision Neon PostgreSQL
 
-1. Create or choose a GitHub account and a **public** repository. This workspace already has one local commit on branch main and no remote; there is exactly one local branch. Review the files, ensure the repository is under 10 MB, and keep exactly one branch (main). From the project root, review:
+1. Sign in to the Neon Console and select project billowing-haze-19869716, organization org-fragrant-lake-12999636, branch production.
+2. In the branch's **Connect** dialog, select the pooled connection for web-app traffic. Copy the connection string privately. Keep Neon's SSL query parameters, including sslmode=require when provided.
+3. You can instead use the Neon CLI if your Neon account is authenticated:
 
-        git status --short
-        git branch --list
+        npm i -g neon@latest
+        neon init -y --org-id org-fragrant-lake-12999636 --project-id billowing-haze-19869716 --branch production --services postgres,auth,ai-gateway,object-storage,functions,realtime
+        Remove-Item .env.local -ErrorAction SilentlyContinue
+        neon deploy --no-env-pull
+        neon env pull --file .env.local --env DATABASE_URL
 
-2. Confirm .env, .venv, caches, credentials, and database dumps are absent. The provided .gitignore excludes these. Create an **empty** public GitHub repository (do not initialize it with a README, license, or .gitignore), then connect and push the existing local main branch:
+   Do not run this from the app directory while an existing .env is present. Use a fresh, empty temporary directory, run the commands there, then copy only its generated .env.local to the app root. The explicit pull writes only DATABASE_URL, and the Flask config reads it without changing .env. Never display or paste the generated secret.
+4. Existing Flask-Login and Google Gemini integrations remain in use. Neon Auth, Object Storage, Functions, Realtime, and AI Gateway may be provisioned by the requested service list, but this Flask app currently consumes only Neon DATABASE_URL.
 
-        git status --short --branch
-        git remote add origin YOUR_GITHUB_REPOSITORY_URL
-        git push -u origin main
+## 2. Connect the GitHub repository
 
-   Replace the repository URL with the one GitHub shows for your empty repository. Confirm GitHub shows only main and the repository is public. No push is performed by this project.
+In Render, connect the GitHub account and choose the public PlacementPilot repository. Select its main branch and the Python 3 runtime. Review repository visibility, branch count, size, and ignored secret files before enabling automatic deploys. Never commit .env, .env.local, .neon, or credentials.
 
-3. Provision a **separate hosted MySQL database** reachable from Render. XAMPP MySQL on your laptop is local-only and must never be configured as the production database.
+## 3. Create the Render Web Service
 
-## Provision hosted MySQL
+Configure:
 
-1. In your chosen managed database provider, create a MySQL-compatible database and a dedicated application account. Obtain the provider-issued hostname, port, database name, username, and password.
-2. Grant that account access only to the application database and the privileges needed to create tables and operate the app. Enable the provider's TLS options if available. Apply provider network access controls for Render where supported.
-3. Build the connection URL using the issued values. The application requires the PyMySQL scheme:
+- **Build Command:** pip install -r requirements.txt
+- **Start Command:** flask --app run.py init-db && gunicorn --workers 1 --bind 0.0.0.0:$PORT run:app
+- **Health Check Path:** /healthz
 
-        mysql+pymysql://DB_USER:URL_ENCODED_PASSWORD@DB_HOST:DB_PORT/DB_NAME?charset=utf8mb4
+The app runs with DEBUG disabled; Gunicorn serves production traffic and binds to Render's PORT. One worker is appropriate for this app's free/small service setting.
 
-   Replace every DB_* placeholder. URL-encode special characters in the password (for example @, /, ?, #, or :). Preserve provider-required TLS query parameters. Do not use localhost, 127.0.0.1, an XAMPP address, or a local port-forward.
-4. Keep the connection URL private. Do not put it in source, GitHub, a screenshot, or a public issue.
+## 4. Set Render environment variables
 
-## Create the Render Web Service
-
-1. Sign in to Render and connect your GitHub account when prompted. In the Render dashboard select **New → Web Service**, authorize access to the public repository, and select the PlacementPilot repository.
-2. Select the single branch you reviewed (normally main), and choose the **Python 3** runtime. The repository includes .python-version set to 3.12.10.
-3. Configure these service settings:
-
-   - **Build Command:** pip install -r requirements.txt
-   - **Start Command:** flask --app run.py init-db && gunicorn --workers 2 --bind 0.0.0.0:$PORT run:app
-   - **Health Check Path:** /healthz
-
-   Render supplies PORT at runtime. Gunicorn binds to that port; run.py's Flask development server is for local use only. Do not enable Flask debug mode in production.
-
-## Production environment variables
-
-In the Render service, open **Environment → Add Environment Variable** and configure:
+Open the Render service's **Environment** page and add:
 
 | Name | Value |
 |---|---|
-| SECRET_KEY | Generate a unique production-only value with python -c "import secrets; print(secrets.token_urlsafe(48))". Never reuse the sample or local secret. |
-| DATABASE_URL | The hosted database URL from the previous section, using mysql+pymysql:// and provider-required options. |
-| SESSION_COOKIE_SECURE | true (Render serves HTTPS). |
-| GEMINI_API_KEY | Optional. Your private key from [Google AI Studio](https://aistudio.google.com/). Leave unset if you prefer labeled rule-based output. |
-| GEMINI_MODEL | Optional; defaults to gemini-2.5-flash. Configure a model enabled for your account. |
+| SECRET_KEY | Generate a unique production secret with python -c "import secrets; print(secrets.token_urlsafe(48))". Paste the output directly into Render; do not reuse the local secret. |
+| DATABASE_URL | Paste the Neon pooled PostgreSQL URL from the Connect dialog. Keep sslmode=require and any other Neon TLS parameters. |
+| SESSION_COOKIE_SECURE | true |
+| GEMINI_API_KEY | Optional Google AI Studio key for Gemini-generated roadmap/interview content. |
+| GEMINI_MODEL | Optional model enabled for your account; defaults to gemini-2.5-flash. |
 
-Save the values in Render's dashboard and select **Save, rebuild, and deploy**. Render manages these values outside the Git repository. Do not upload .env or commit secrets. Render supplies PORT; do not set it manually.
+Render passes DATABASE_URL into the process. The application converts postgres:// and postgresql:// to postgresql+psycopg:// while preserving URL query options and credentials. It also accepts an explicit postgresql+psycopg:// URL. Never put real values in the repository or chat.
 
-## Database initialization and schema changes
+The Render free service filesystem can be ephemeral, but the production database lives on Neon. Do not set DATABASE_URL to a local SQLite file or XAMPP/local database. Render's deployment reference is [here](https://render.com/docs/deploy-flask); environment settings are covered [here](https://render.com/docs/configure-environment-variables).
 
-The configured start command runs:
+## 5. Initialize the Neon schema
+
+The Start Command first runs:
 
         flask --app run.py init-db
 
-This calls SQLAlchemy create_all against the configured MySQL database before Gunicorn starts. It creates missing tables and can be rerun for the existing schema. If connection or table creation fails, the start command fails and Render logs show the error; Gunicorn will not serve an app with an uninitialized database.
+It connects using DATABASE_URL and creates the six tables user, job_analysis, student_skill, learning_roadmap, interview_prep, and skill_progress. It is safe to rerun for initial schema creation. SQLAlchemy create_all is not a migration system: it does not add/change columns on an existing schema. Back up data and use reviewed migrations for later model changes. It does not migrate rows from the local SQLite file.
 
-The initial six tables are user, job_analysis, student_skill, learning_roadmap, interview_prep, and skill_progress. create_all is **not a schema migration system**: it does not add/alter columns in existing tables. Before model changes after launch, back up production data and introduce reviewed Alembic/Flask-Migrate migrations. Avoid scaling multiple instances during first-time schema initialization; initialize the database once and verify it before scaling.
+If init-db fails, Gunicorn does not start. Check the Render log, URL, Neon branch state, SSL parameters, and database permissions.
 
-## Deploy and verify
+## 6. Verify the live app
 
-1. Select **Create Web Service** or manually trigger a deploy after environment variables are saved.
-2. Watch the Render deploy logs. Confirm dependency installation completes, init-db prints “Database tables created successfully,” Gunicorn starts, and Render marks the health check healthy.
-3. Open the Render URL, for example https://YOUR-SERVICE.onrender.com/healthz. Expected JSON:
+1. Deploy from Render after saving the environment values.
+2. Open https://YOUR-SERVICE.onrender.com/healthz. Expected response: {"status":"ok","database":"ok"}. This endpoint makes a real SELECT 1 request to the configured backend.
+3. Register a test user, sign in, analyze a job description, and confirm skills, missing skills, and readiness score display.
+4. Generate a roadmap and interview practice. Confirm source labels distinguish Gemini from rule-based fallback.
+5. Update a skill's progress, reload, and verify it persists.
+6. Use a second account to check that the first user's analysis returns 404.
+7. Check the Render logs and Neon branch's Tables view; all six tables should exist. This end-to-end database check is required before calling Neon connectivity verified.
 
-        {"status":"ok","database":"ok"}
+## Troubleshooting
 
-   A database outage returns HTTP 503 and a generic unavailable status.
-4. On the live root page, register a test account, sign out/in, analyze a role with at least 100 characters and skills such as Python and SQL, and verify matched skills, missing skills, and readiness calculation.
-5. Generate a roadmap and interview practice. Verify the page says Gemini when Gemini returns valid output, or rule-based when the key is absent/invalid/unavailable.
-6. Mark a missing skill Learning, reload, then mark it Completed. Verify the status remains saved.
-7. Register a second test account and confirm it cannot access the first account's analysis URL (it should receive 404).
-8. Delete test accounts/data if needed through your database administration tools. Record the live service URL in README.md only after verifying the deployed app.
-
-Render setup references: [Flask deployment](https://render.com/docs/deploy-flask), [Python version](https://render.com/docs/python-version), and [environment variables](https://render.com/docs/configure-environment-variables). Gemini key instructions are in Google's [Gemini API getting started guide](https://ai.google.dev/gemini-api/docs/get-started).
-
-## Common deployment errors
-
-| Symptom | Likely cause and fix |
+| Symptom | Fix |
 |---|---|
-| App fails while importing config; SECRET_KEY error | Set a random production SECRET_KEY with at least 32 characters in the Render Environment dashboard, then redeploy. |
-| App fails while importing config; DATABASE_URL error | Set DATABASE_URL to the hosted MySQL URL beginning mysql+pymysql://; SQLite URLs and missing URLs are rejected. |
-| Can't connect, DNS, timeout, or access denied | Confirm the hosted DB is running and reachable from Render; recheck host/port/database/user/password, grants, network allow-list, TLS options, and URL-encoding of reserved password characters. Never point Render at local XAMPP. |
-| init-db fails with missing database | Create the database itself in the provider dashboard first; init-db creates application tables, not the database service/database. |
-| init-db fails with permissions | Grant the dedicated database user required table creation and application privileges on the selected database. |
-| Health check reports 503 | Check Render runtime logs and hosted MySQL availability and credentials. The endpoint executes SELECT 1, so it reports unhealthy while MySQL is unreachable. |
-| Render reports no open port | Keep $PORT in the start command and bind Gunicorn to 0.0.0.0:$PORT. Do not use only python run.py for production. |
-| Gemini content falls back to rules | Check GEMINI_API_KEY, account/model access, quota and provider logs. Fallback output is intentionally labeled and does not imply an AI response. |
-| A schema change is missing after deploy | create_all does not migrate existing tables. Back up the database and apply a reviewed migration; do not expect a restart to alter columns. |
-| Import/module error on startup | Confirm the Python 3 runtime is selected and pip install -r requirements.txt completed. Review build logs and repository root selection. |
+| Startup says SECRET_KEY is missing/short | Set a production-only secret of at least 32 characters in Render and redeploy. |
+| DATABASE_URL is rejected | Use a PostgreSQL URL. postgres:// and postgresql:// are normalized to Psycopg 3; SQLite remains supported locally. |
+| SSL or certificate connection error | Copy the Neon connection string exactly and keep its sslmode=require and other TLS options. |
+| Connection times out or refuses connections | Check the project/branch is active, host and database are correct, and Render can reach Neon. Prefer Neon’s pooled URL for web requests. |
+| init-db fails or tables are absent | Inspect logs and verify Neon connection and permissions; rerun the start command after fixing the configuration. |
+| Health check is 503 | Check DATABASE_URL, Neon compute/branch status, SSL, and logs. |
+| Existing local analyses are absent in production | Local SQLite and Neon are separate. Export/import records using a planned migration; this app does not copy them automatically. |
+| Gemini output is labeled rule-based | Check GEMINI_API_KEY, model access, quota, and server logs. This is independent of Neon database connectivity. |
+
+Neon references: [connect from an application](https://neon.com/docs/connect/connect-from-any-app), [connection pooling](https://neon.com/docs/connect/connection-pooling), and the [Neon CLI](https://neon.com/docs/cli/install).
 
 ## Deployment status
 
-This repository includes the production WSGI dependency, Render commands, environment configuration, MySQL initialization command, and a database-aware health check. **A public deployment and live application URL are not yet available.** Complete the GitHub, hosted database, Render dashboard, and live verification steps above before treating deployment as complete.
+This guide configures the app for Neon-backed Render deployment but does not deploy or push anything. Do not claim Neon compatibility verified until a real connection and deployed workflow check succeed.

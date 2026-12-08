@@ -15,20 +15,20 @@ Students often apply for campus roles without a clear view of the skills employe
 - Gemini learning roadmap and interview practice, with validated JSON responses and labeled rule-based fallbacks.
 - Per-skill progress states: to learn, learning, completed.
 - Responsive Bootstrap layout, validation feedback, and request loading indicators.
-- MySQL-only SQLAlchemy storage; SQLite is explicitly rejected.
+- SQLite for local development and PostgreSQL for hosted deployments through Flask-SQLAlchemy.
 
 ## Technology and architecture
 
 - Python 3.12, Flask, Flask-SQLAlchemy, Flask-Login, Flask-WTF, Flask-Limiter.
-- MySQL via PyMySQL; schema uses six tables: user, job_analysis, student_skill, learning_roadmap, interview_prep, and skill_progress.
+- SQLite via Python's built-in sqlite3 support and PostgreSQL via Psycopg 3; both use the same six-table schema: user, job_analysis, student_skill, learning_roadmap, interview_prep, and skill_progress.
 - Google GenAI Python SDK calls are made only by the Flask backend.
 - Flask app factory and modules: app/routes, app/services, templates and static assets.
 
 ## Install and run
 
-See [MANUAL_SETUP.md](MANUAL_SETUP.md) for local XAMPP/MySQL setup and environment variables, and [DEPLOYMENT.md](DEPLOYMENT.md) for the Render production checklist, health check, and live verification steps.
+See [MANUAL_SETUP.md](MANUAL_SETUP.md) for local and Neon configuration, and [DEPLOYMENT.md](DEPLOYMENT.md) for Render environment settings, database initialization, health check, and live verification steps.
 
-Quick start after creating MySQL and .env:
+Quick start after creating .env:
 
     py -3.12 -m venv .venv
     .\.venv\Scripts\Activate.ps1
@@ -42,14 +42,14 @@ Open http://127.0.0.1:5000. Do not use the Flask development server for public p
 
 ## Database
 
-The application requires MySQL 8 compatible hosting and a DATABASE_URL using mysql+pymysql://. Local XAMPP and production hosted MySQL are separate systems and must be configured separately. The init-db command creates missing tables; it does not migrate existing schemas. Back up data before changing a live schema.
+The code defaults to instance/placementpilot.db for local development. If you keep a Neon CLI .env.local file in the project, set DATABASE_URL=sqlite:///placementpilot.db in .env to keep local runs on SQLite; Flask-SQLAlchemy resolves this relative to instance/. Set DATABASE_URL to a Neon PostgreSQL connection string in Render for production; the Neon database is separate from the local SQLite file. PostgreSQL URLs are normalized to Psycopg 3 while SSL query parameters are preserved. init-db creates missing tables but does not migrate an existing schema or copy local SQLite data to Neon.
 
 ## Deployment
 
-Push the source to a public GitHub repository yourself, connect that repository to Render, configure a separate hosted MySQL service and set the environment variables listed in MANUAL_SETUP.md. Render commands:
+Connect the source to GitHub and Render yourself, set Neon DATABASE_URL and production secrets, and use the commands in DEPLOYMENT.md. Render commands:
 
 - Build: pip install -r requirements.txt
-- Start: flask --app run.py init-db && gunicorn --workers 2 --bind 0.0.0.0:$PORT run:app
+- Start: flask --app run.py init-db && gunicorn --workers 1 --bind 0.0.0.0:$PORT run:app
 
 Live deployment URL: **[Add your Render URL here after deployment]**
 

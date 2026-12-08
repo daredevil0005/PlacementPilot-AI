@@ -20,6 +20,7 @@ limiter = Limiter(key_func=get_remote_address, default_limits=[], storage_uri="m
 
 def create_app(test_config=None):
     app = Flask(__name__)
+    os.makedirs(app.instance_path, exist_ok=True)
     app.config.from_object(Config)
     if test_config:
         app.config.update(test_config)
@@ -38,13 +39,13 @@ def create_app(test_config=None):
 
     @app.get("/healthz")
     def health_check():
-        """Readiness check verifies the app can reach its configured MySQL database."""
+        """Readiness check verifies access to the configured database."""
         try:
             with db.engine.connect() as connection:
                 connection.execute(text("SELECT 1"))
             return jsonify(status="ok", database="ok"), 200
         except SQLAlchemyError:
-            app.logger.exception("Health check could not reach MySQL")
+            app.logger.exception("Health check could not access the configured database")
             return jsonify(status="unavailable", database="unavailable"), 503
 
     @login_manager.user_loader
@@ -70,26 +71,26 @@ def create_app(test_config=None):
     def database_error(error):
         db.session.rollback()
         app.logger.exception("Database request failed")
-        return render_template("error.html", code=503, message="The database is temporarily unavailable. Check that the configured MySQL service is running and reachable, then try again."), 503
+        return render_template("error.html", code=503, message="The database is temporarily unavailable. Check the configured database URL and service, then try again."), 503
 
     @app.cli.command("init-db")
     def init_db_command():
-        """Create tables in the configured MySQL database."""
+        """Create tables in the configured SQLite or PostgreSQL database."""
         try:
             with app.app_context():
                 db.create_all()
             print("Database tables created successfully.")
         except Exception as exc:
-            raise SystemExit(f"Database initialization failed: {exc}\nCheck DATABASE_URL and ensure MySQL is running.")
+            raise SystemExit(f"Database initialization failed: {exc}\nCheck DATABASE_URL and ensure the database is reachable and writable.")
 
     @app.cli.command("check-db")
     def check_db_command():
-        """Verify the configured MySQL connection."""
+        """Verify access to the configured database."""
         try:
             with db.engine.connect() as connection:
                 connection.exec_driver_sql("SELECT 1")
-            print("MySQL connection OK.")
+            print("Database connection OK.")
         except Exception as exc:
-            raise SystemExit(f"MySQL connection failed: {exc}")
+            raise SystemExit(f"Database connection failed: {exc}")
 
     return app
