@@ -10,6 +10,12 @@ Preparing for campus placements can be challenging when students don't know exac
 
 The platform uses Google Gemini to generate personalized learning roadmaps and interview questions. If Gemini is unavailable or not configured, the application automatically uses clearly labeled rule-based alternatives.
 
+**Try PlacemetPilot-AI Live:**
+
+🔗 https://placementpilot-ai-qcc1.onrender.com
+
+> The hosted demo may take a little time to wake up after inactivity.
+
 ## Key Features
 
 - **User Authentication:** Student registration, login, logout, password hashing, and CSRF protection.
@@ -257,20 +263,6 @@ The application includes several security measures:
 - Default in-memory rate-limit storage resets when the application restarts and is not shared between multiple service instances.
 - Database initialization does not automatically migrate existing schemas.
 - Bootstrap and Google Fonts are loaded from public CDNs.
-
-## Screenshots
-
-Screenshots of the application will be added here after deployment.
-
-Suggested screenshots:
-
-1. Login and Registration
-2. Student Dashboard
-3. Job Description Analysis
-4. Skill Gap Analysis and Readiness Score
-5. Personalized Learning Roadmap
-6. Interview Preparation
-7. Skill Progress Tracking
 
 ## Future Improvements
 
