@@ -5,6 +5,7 @@
 .neon
 .venv/
 venv/
+node_modules/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -14,6 +15,10 @@ instance/
 *.db-shm
 *.db-wal
 *.db-journal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite-journal
 *.log
 .idea/
 .vscode/
